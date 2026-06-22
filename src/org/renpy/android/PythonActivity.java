@@ -38,6 +38,9 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
 public class PythonActivity extends Activity implements Runnable {
 
     // The audio thread for streaming audio...
@@ -67,6 +70,8 @@ public class PythonActivity extends Activity implements Runnable {
     private String fileContentString;
     private static final int PICK_TXT_FILE = 42;
 
+    private OnBackInvokedCallback mBackCallback = null;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -91,16 +96,38 @@ public class PythonActivity extends Activity implements Runnable {
         mView = new SDLSurfaceView(
             this,
             mPath.getAbsolutePath());
+
         Hardware.view = mView;
 
         setContentView(mView);
-		getWindow().setBackgroundDrawableResource(android.R.color.black);
-		if (android.os.Build.VERSION.SDK_INT>=19){
-			mView.setSystemUiVisibility(SDLSurfaceView.SYSTEM_UI_FLAG_FULLSCREEN | SDLSurfaceView.SYSTEM_UI_FLAG_HIDE_NAVIGATION|SDLSurfaceView.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-		}
-		if (android.os.Build.VERSION.SDK_INT>=24){
-			getWindow().setDecorCaptionShade(Window.DECOR_CAPTION_SHADE_DARK);
-		}
+
+	getWindow().setBackgroundDrawableResource(android.R.color.black);
+	if (android.os.Build.VERSION.SDK_INT>=19){
+		mView.setSystemUiVisibility(SDLSurfaceView.SYSTEM_UI_FLAG_FULLSCREEN | 											SDLSurfaceView.SYSTEM_UI_FLAG_HIDE_NAVIGATION|SDLSurfaceView.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+	}
+	if (android.os.Build.VERSION.SDK_INT>=24){
+		getWindow().setDecorCaptionShade(Window.DECOR_CAPTION_SHADE_DARK);
+	}
+
+	// On api 33+, manually dispatch a back event to SDL when receiving a back callback
+    	if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        	mBackCallback = new OnBackInvokedCallback() {
+                	@Override
+                	public void onBackInvoked() {
+                    		if (mView != null) {
+                        		mView.nativeKey(KeyEvent.KEYCODE_BACK, 1, 0); // Down
+                        		mView.nativeKey(KeyEvent.KEYCODE_BACK, 0, 0); // Up
+                   		}
+                	}
+            	};
+
+            	getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                	OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                	mBackCallback
+            	);
+    	}
+
+
 	}
 
     /**
@@ -322,6 +349,19 @@ public class PythonActivity extends Activity implements Runnable {
 	}
 
 	protected void onDestroy() {
+
+	if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (mBackCallback != null) {
+                try {
+                    getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackCallback);
+                } catch (Exception e) {
+                    android.util.Log.e("python", "Error during back callback cleanup: " + e.getMessage());
+                }
+                // Free the reference variable entirely
+                mBackCallback = null;
+            }
+        }
+
 		if (mView != null) {
 			mView.onDestroy();
 		}
